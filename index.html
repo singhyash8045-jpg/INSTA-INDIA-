@@ -668,8 +668,8 @@
     <div id="storyViewerContent"></div>
     <div class="story-viewer-caption" id="viewerCaption"></div>
   </div>
-      
-          <script>
+
+  <script>
     const defaultPosts = [
       {
         id: 1,
@@ -697,7 +697,9 @@
       }
     ];
 
+    // Fast lookup map + array so lakhs of user accounts can be created and checked quickly
     let memoryUsers = [];
+    const userLookup = new Map();
     let memoryPosts = JSON.parse(JSON.stringify(defaultPosts));
     let memoryCurrentUser = null;
     let userStory = null;
@@ -726,19 +728,45 @@
       } catch (e) {}
     }
 
+    function rebuildUserLookup(users) {
+      userLookup.clear();
+      if (Array.isArray(users)) {
+        for (let i = 0; i < users.length; i++) {
+          const u = users[i];
+          if (u && u.username) {
+            userLookup.set(String(u.username).toLowerCase(), u);
+          }
+        }
+      }
+    }
+
     function getUsers() {
+      if (memoryUsers.length > 0) {
+        return memoryUsers;
+      }
       try {
         const raw = safeGetStorage("instaIndia_v2_users");
         const parsed = raw ? JSON.parse(raw) : null;
-        return Array.isArray(parsed) ? parsed : memoryUsers;
+        if (Array.isArray(parsed)) {
+          memoryUsers = parsed;
+          rebuildUserLookup(memoryUsers);
+        }
+        return memoryUsers;
       } catch (e) {
         return memoryUsers;
       }
     }
 
-    function saveUsers(users) {
-      memoryUsers = users;
-      safeSetStorage("instaIndia_v2_users", JSON.stringify(users));
+    function addNewUserRecord(newUser) {
+      getUsers();
+      userLookup.set(newUser.username, newUser);
+      memoryUsers.push(newUser);
+      safeSetStorage("instaIndia_v2_users", JSON.stringify(memoryUsers));
+    }
+
+    function findUserByUsername(username) {
+      getUsers();
+      return userLookup.get(username) || null;
     }
 
     function getPosts() {
@@ -771,7 +799,7 @@
       }
     }
 
-    function setCurrentUser(user) {
+    function se    function setCurrentUser(user) {
       memoryCurrentUser = user;
       if (user) {
         safeSetStorage("instaIndia_currentUser", JSON.stringify(user));
@@ -791,4 +819,375 @@
 
     function showLoginScreen() {
       document.getElementById("loginError").textContent = "";
-      document.getElement
+      document.getElementById("signupError").textContent = "";
+      document.getElementById("signupBox").style.display = "none";
+      document.getElementById("switchToLogin").style.display = "none";
+      document.getElementById("loginBox").style.display = "block";
+      document.getElementById("switchToSignup").style.display = "block";
+    }
+
+    document.getElementById("openSignupBtn").addEventListener("click", showSignupScreen);
+    document.getElementById("openLoginBtn").addEventListener("click", showLoginScreen);
+
+    // Create Account Action
+    document.getElementById("createAccountSubmitBtn").addEventListener("click", function () {
+      const errorEl = document.getElementById("signupError");
+      errorEl.textContent = "";
+
+      const fullName = document.getElementById("regFullName").value.trim();
+      const rawUsername = document.getElementById("regUsername").value.trim().toLowerCase().replace(/\s+/g, "_");
+      const password = document.getElementById("regPassword").value;
+
+      if (!fullName) {
+        errorEl.textContent = "Please enter your full name.";
+        return;
+      }
+      if (!rawUsername) {
+        errorEl.textContent = "Please enter a username.";
+        return;
+      }
+      if (!password || password.length < 4) {
+        errorEl.textContent = "Password must be at least 4 characters.";
+        return;
+      }
+
+      if (findUserByUsername(rawUsername)) {
+        errorEl.textContent = "This username already exists. Try another.";
+        return;
+      }
+
+      const newUser = { fullName, username: rawUsername, password };
+      addNewUserRecord(newUser);
+      setCurrentUser(newUser);
+
+      document.getElementById("regFullName").value = "";
+      document.getElementById("regUsername").value = "";
+      document.getElementById("regPassword").value = "";
+
+      loadApp();
+    });
+
+    // Login Action
+    document.getElementById("loginSubmitBtn").addEventListener("click", function () {
+      const errorEl = document.getElementById("loginError");
+      errorEl.textContent = "";
+
+      const username = document.getElementById("loginUser").value.trim().toLowerCase();
+      const password = document.getElementById("loginPass").value;
+
+      if (!username || !password) {
+        errorEl.textContent = "Please enter both username and password.";
+        return;
+      }
+
+      const matchedUser = findUserByUsername(username);
+
+      if (!matchedUser || matchedUser.password !== password) {
+        errorEl.textContent = "Account not found or wrong password. Click Create Account first.";
+        return;
+      }
+
+      setCurrentUser(matchedUser);
+      document.getElementById("loginUser").value = "";
+      document.getElementById("loginPass").value = "";
+
+      loadApp();
+    });
+
+    // Logout Action
+    document.getElementById("logoutBtn").addEventListener("click", function () {
+      setCurrentUser(null);
+      document.getElementById("appWrapper").style.display = "none";
+      document.getElementById("authWrapper").style.display = "block";
+      showLoginScreen();
+    });
+
+    // Upload Modal Controls
+    function openUploadModal(defaultType) {
+      selectedFileUrl = null;
+      selectedFileMediaType = null;
+      document.getElementById("galleryInput").value = "";
+      document.getElementById("mediaPreviewBox").style.display = "none";
+      document.getElementById("mediaPreviewBox").innerHTML = "";
+      document.getElementById("uploadCaption").value = "";
+      document.getElementById("uploadLocation").value = "";
+      document.getElementById("uploadError").textContent = "";
+
+      setUploadTab(defaultType || "story");
+      document.getElementById("uploadModal").style.display = "flex";
+    }
+
+    function setUploadTab(type) {
+      selectedUploadType = type;
+      document.querySelectorAll(".tab-btn").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.type === type);
+      });
+
+      const locationGroup = document.getElementById("locationGroup");
+      const publishBtn = document.getElementById("publishBtn");
+      const galleryInput = document.getElementById("galleryInput");
+
+      if (type === "story") {
+        locationGroup.style.display = "none";
+        publishBtn.textContent = "Upload Story";
+        galleryInput.accept = "image/*,video/*";
+      } else if (type === "post") {
+        locationGroup.style.display = "block";
+        publishBtn.textContent = "Share Post";
+        galleryInput.accept = "image/*,video/*";
+      } else {
+        locationGroup.style.display = "block";
+        publishBtn.textContent = "Upload Reel";
+        galleryInput.accept = "video/*,image/*";
+      }
+    }
+
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", function () {
+        setUploadTab(this.dataset.type);
+      });
+    });
+
+    document.getElementById("topCreateBtn").addEventListener("click", function () {
+      openUploadModal("post");
+    });
+
+    document.getElementById("closeUploadModal").addEventListener("click", function () {
+      document.getElementById("uploadModal").style.display = "none";
+    });
+
+    document.getElementById("yourStoryBtn").addEventListener("click", function () {
+      if (userStory) {
+        viewUserStory();
+      } else {
+        openUploadModal("story");
+      }
+    });
+
+    document.getElementById("yourStoryPlus").addEventListener("click", function (e) {
+      e.stopPropagation();
+      openUploadModal("story");
+    });
+
+    document.getElementById("openGalleryBtn").addEventListener("click", function () {
+      document.getElementById("galleryInput").click();
+    });
+
+    document.getElementById("galleryInput").addEventListener("change", function (e) {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+
+      document.getElementById("uploadError").textContent = "";
+      selectedFileUrl = URL.createObjectURL(file);
+      selectedFileMediaType = file.type && file.type.startsWith("video/") ? "video" : "image";
+
+      const previewBox = document.getElementById("mediaPreviewBox");
+      previewBox.style.display = "block";
+
+      if (selectedFileMediaType === "video") {
+        previewBox.innerHTML = `<video src="${selectedFileUrl}" controls autoplay muted playsinline></video>`;
+      } else {
+        previewBox.innerHTML = `<img src="${selectedFileUrl}" alt="Selected Preview" />`;
+      }
+    });
+
+    document.getElementById("publishBtn").addEventListener("click", function () {
+      const user = getCurrentUser();
+      const errorEl = document.getElementById("uploadError");
+      if (!user) return;
+
+      if (!selectedFileUrl) {
+        errorEl.textContent = "Please choose a photo or video from your gallery first.";
+        return;
+      }
+
+      const caption = document.getElementById("uploadCaption").value.trim();
+      const location = document.getElementById("uploadLocation").value.trim() || "India";
+
+      if (selectedUploadType === "story") {
+        userStory = {
+          username: user.username,
+          mediaUrl: selectedFileUrl,
+          mediaType: selectedFileMediaType,
+          caption: caption
+        };
+        document.getElementById("yourStoryRing").classList.remove("no-story");
+        if (selectedFileMediaType === "image") {
+          document.getElementById("yourStoryAvatarBox").innerHTML = `<img class="story-avatar" src="${selectedFileUrl}" alt="Your Story" />`;
+        } else {
+          document.getElementById("yourStoryAvatarBox").textContent = "REEL";
+        }
+        document.getElementById("uploadModal").style.display = "none";
+      } else {
+        const posts = getPosts();
+        posts.unshift({
+          id: Date.now(),
+          type: selectedUploadType,
+          username: user.username,
+          location: location,
+          mediaUrl: selectedFileUrl,
+          mediaType: selectedFileMediaType,
+          caption: caption || (selectedUploadType === "reel" ? "New Reel" : ""),
+          likes: 0,
+          liked: false,
+          comments: []
+        });
+        savePosts(posts);
+        document.getElementById("uploadModal").style.display = "none";
+        renderFeed();
+      }
+    });
+
+    // Story Viewer
+    function viewUserStory() {
+      if (!userStory) return;
+      document.getElementById("viewerUsername").textContent = `@${userStory.username}`;
+      document.getElementById("viewerCaption").textContent = userStory.caption || "Your Story";
+      document.getElementById("addAnotherStoryBtn").style.display = "inline-block";
+
+      const content = document.getElementById("storyViewerContent");
+      if (userStory.mediaType === "video") {
+        content.innerHTML = `<video class="story-viewer-media" src="${userStory.mediaUrl}" controls autoplay playsinline></video>`;
+      } else {
+        content.innerHTML = `<img class="story-viewer-media" src="${userStory.mediaUrl}" alt="Story" />`;
+      }
+      document.getElementById("storyViewer").style.display = "flex";
+    }
+
+    function openSampleStory(username, imgUrl, caption) {
+      document.getElementById("viewerUsername").textContent = `@${username}`;
+      document.getElementById("viewerCaption").textContent = caption;
+      document.getElementById("addAnotherStoryBtn").style.display = "none";
+      document.getElementById("storyViewerContent").innerHTML = `<img class="story-viewer-media" src="${imgUrl}" alt="Story" />`;
+      document.getElementById("storyViewer").style.display = "flex";
+    }
+
+    document.getElementById("sampleStory1").addEventListener("click", () => {
+      openSampleStory("india_diaries", "https://images.unsplash.com/photo-1524492412937-b28074a5d7da?w=600", "Incredible India!");
+    });
+
+    document.getElementById("sampleStory2").addEventListener("click", () => {
+      openSampleStory("cricket_fever", "https://images.unsplash.com/photo-1531415074968-036ba1b575da?w=600", "Match Day Vibes!");
+    });
+
+    document.getElementById("sampleStory3").addEventListener("click", () => {
+      openSampleStory("travel_india", "https://images.unsplash.com/photo-1514222134-b57cbb8ce073?w=600", "Exploring New Places");
+    });
+
+    document.getElementById("closeStoryViewer").addEventListener("click", function () {
+      document.getElementById("storyViewer").style.display = "none";
+      document.getElementById("storyViewerContent").innerHTML = "";
+    });
+
+    document.getElementById("addAnotherStoryBtn").addEventListener("click", function () {
+      document.getElementById("storyViewer").style.display = "none";
+      openUploadModal("story");
+    });
+
+    // Feed Actions
+    function toggleLike(postId) {
+      const posts = getPosts();
+      const post = posts.find(p => p.id === postId);
+      if (post) {
+        post.liked = !post.liked;
+        post.likes += post.liked ? 1 : -1;
+        savePosts(posts);
+        renderFeed();
+      }
+    }
+
+    function addComment(postId) {
+      const user = getCurrentUser();
+      const input = document.getElementById(`commentInput-${postId}`);
+      if (!input || !user) return;
+      const text = input.value.trim();
+      if (!text) return;
+
+      const posts = getPosts();
+      const post = posts.find(p => p.id === postId);
+      if (post) {
+        post.comments.push({ user: user.username, text: text });
+        savePosts(posts);
+        renderFeed();
+      }
+    }
+
+    function renderFeed() {
+      const feedContainer = document.getElementById("feedContainer");
+      if (!feedContainer) return;
+
+      try {
+        const posts = getPosts();
+        let html = "";
+
+        posts.forEach(post => {
+          const uname = (post && post.username) ? String(post.username) : "user";
+          const initial = uname.charAt(0).toUpperCase() || "U";
+          const commentsArr = Array.isArray(post.comments) ? post.comments : [];
+          const commentsHTML = commentsArr
+            .map(c => `<div class="comment-item"><strong>${c.user || "user"}</strong> ${c.text || ""}</div>`)
+            .join("");
+
+          const mediaSrc = post.mediaUrl || "https://images.unsplash.com/photo-1524492412937-b28074a5d7da?w=600";
+          const mediaElement = post.mediaType === "video"
+            ? `<video class="post-media" src="${mediaSrc}" controls playsinline></video>`
+            : `<img class="post-media" src="${mediaSrc}" alt="Post" />`;
+
+          const reelTag = post.type === "reel" ? `<span class="reel-badge">REEL</span>` : "";
+
+          html += `
+            <div class="post-card">
+              <div class="post-header">
+                <div class="post-header-left">
+                  <div class="post-avatar">${initial}</div>
+                  <div class="post-user-info">
+                    <span class="post-username">${uname}</span>
+                    <span class="post-location">${post.location || "India"}</span>
+                  </div>
+                </div>
+                ${reelTag}
+              </div>
+              ${mediaElement}
+              <div class="post-actions">
+                <button type="button" class="action-btn" onclick="toggleLike(${post.id})">${post.liked ? "❤️" : "🤍"}</button>
+                <button type="button" class="action-btn" onclick="document.getElementById('commentInput-${post.id}').focus()">💬</button>
+              </div>
+              <div class="post-likes">${Number(post.likes) || 0} likes</div>
+              <div class="post-caption"><strong>${uname}</strong> ${post.caption || ""}</div>
+              <div class="post-comments">${commentsHTML}</div>
+              <div class="comment-form">
+                <input type="text" id="commentInput-${post.id}" placeholder="Add a comment..." />
+                <button type="button" onclick="addComment(${post.id})">Post</button>
+              </div>
+            </div>
+          `;
+        });
+
+        feedContainer.innerHTML = html;
+      } catch (err) {
+        feedContainer.innerHTML = `<div style="padding:20px;text-align:center;">Welcome to INSTA INDIA!</div>`;
+      }
+    }
+
+    function loadApp() {
+      const authWrapper = document.getElementById("authWrapper");
+      const appWrapper = document.getElementById("appWrapper");
+      const navUsername = document.getElementById("navUsername");
+
+      const user = getCurrentUser();
+      if (user && user.username) {
+        authWrapper.style.display = "none";
+        appWrapper.style.display = "block";
+        navUsername.textContent = `@${user.username}`;
+        renderFeed();
+      } else {
+        authWrapper.style.display = "block";
+        appWrapper.style.display = "none";
+      }
+    }
+
+    getUsers();
+    loadApp();
+  </script>
+</body>
+</html>
