@@ -117,6 +117,12 @@
       min-height: 18px;
     }
 
+    .info-count {
+      font-size: 12px;
+      color: #737373;
+      margin-top: 8px;
+    }
+
     /* Main App Container */
     .app-wrapper {
       display: none;
@@ -540,12 +546,13 @@
       </div>
       <button type="button" class="btn-primary" id="loginSubmitBtn">Log In</button>
       <div class="error-msg" id="loginError"></div>
+      <div class="info-count" id="loginAccountCount">Accounts created: 0 / 100</div>
     </div>
 
     <!-- CREATE ACCOUNT BOX -->
     <div class="auth-box" id="signupBox" style="display: none;">
       <div class="brand-logo">INSTA INDIA</div>
-      <div class="brand-tagline">Create a new account to join INSTA INDIA</div>
+      <div class="brand-tagline">Create a new account (Max 100 accounts)</div>
 
       <div class="input-group">
         <input type="text" id="regFullName" placeholder="Full Name" />
@@ -558,6 +565,7 @@
       </div>
       <button type="button" class="btn-primary" id="createAccountSubmitBtn">Create Account</button>
       <div class="error-msg" id="signupError"></div>
+      <div class="info-count" id="signupAccountCount">Accounts created: 0 / 100</div>
     </div>
 
     <!-- SWITCH BOXES -->
@@ -670,6 +678,8 @@
   </div>
 
   <script>
+    const MAX_USERS = 100;
+
     const defaultPosts = [
       {
         id: 1,
@@ -697,9 +707,7 @@
       }
     ];
 
-    // Fast lookup map + array so lakhs of user accounts can be created and checked quickly
     let memoryUsers = [];
-    const userLookup = new Map();
     let memoryPosts = JSON.parse(JSON.stringify(defaultPosts));
     let memoryCurrentUser = null;
     let userStory = null;
@@ -728,45 +736,30 @@
       } catch (e) {}
     }
 
-    function rebuildUserLookup(users) {
-      userLookup.clear();
-      if (Array.isArray(users)) {
-        for (let i = 0; i < users.length; i++) {
-          const u = users[i];
-          if (u && u.username) {
-            userLookup.set(String(u.username).toLowerCase(), u);
-          }
-        }
-      }
-    }
-
     function getUsers() {
-      if (memoryUsers.length > 0) {
-        return memoryUsers;
-      }
       try {
-        const raw = safeGetStorage("instaIndia_v2_users");
+        const raw = safeGetStorage("instaIndia_100_users");
         const parsed = raw ? JSON.parse(raw) : null;
         if (Array.isArray(parsed)) {
-          memoryUsers = parsed;
-          rebuildUserLookup(memoryUsers);
+          memoryUsers = parsed.slice(0, MAX_USERS);
         }
-        return memoryUsers;
-      } catch (e) {
-        return memoryUsers;
-      }
+      } catch (e) {}
+      return memoryUsers;
     }
 
-    function addNewUserRecord(newUser) {
-      getUsers();
-      userLookup.set(newUser.username, newUser);
-      memoryUsers.push(newUser);
-      safeSetStorage("instaIndia_v2_users", JSON.stringify(memoryUsers));
+    function saveUsers(users) {
+      memoryUsers = users.slice(0, MAX_USERS);
+      safeSetStorage("instaIndia_100_users", JSON.stringify(memoryUsers));
+      updateAccountCountText();
     }
 
-    function findUserByUsername(username) {
-      getUsers();
-      return userLookup.get(username) || null;
+    function updateAccountCountText() {
+      const count = getUsers().length;
+      const text = `Accounts created: ${count} / ${MAX_USERS}`;
+      const loginCountEl = document.getElementById("loginAccountCount");
+      const signupCountEl = document.getElementById("signupAccountCount");
+      if (loginCountEl) loginCountEl.textContent = text;
+      if (signupCountEl) signupCountEl.textContent = text;
     }
 
     function getPosts() {
@@ -799,320 +792,7 @@
       }
     }
 
-    function se    function setCurrentUser(user) {
-      memoryCurrentUser = user;
-      if (user) {
-        safeSetStorage("instaIndia_currentUser", JSON.stringify(user));
-      } else {
-        safeRemoveStorage("instaIndia_currentUser");
-      }
-    }
-
-    function showSignupScreen() {
-      document.getElementById("loginError").textContent = "";
-      document.getElementById("signupError").textContent = "";
-      document.getElementById("loginBox").style.display = "none";
-      document.getElementById("switchToSignup").style.display = "none";
-      document.getElementById("signupBox").style.display = "block";
-      document.getElementById("switchToLogin").style.display = "block";
-    }
-
-    function showLoginScreen() {
-      document.getElementById("loginError").textContent = "";
-      document.getElementById("signupError").textContent = "";
-      document.getElementById("signupBox").style.display = "none";
-      document.getElementById("switchToLogin").style.display = "none";
-      document.getElementById("loginBox").style.display = "block";
-      document.getElementById("switchToSignup").style.display = "block";
-    }
-
-    document.getElementById("openSignupBtn").addEventListener("click", showSignupScreen);
-    document.getElementById("openLoginBtn").addEventListener("click", showLoginScreen);
-
-    // Create Account Action
-    document.getElementById("createAccountSubmitBtn").addEventListener("click", function () {
-      const errorEl = document.getElementById("signupError");
-      errorEl.textContent = "";
-
-      const fullName = document.getElementById("regFullName").value.trim();
-      const rawUsername = document.getElementById("regUsername").value.trim().toLowerCase().replace(/\s+/g, "_");
-      const password = document.getElementById("regPassword").value;
-
-      if (!fullName) {
-        errorEl.textContent = "Please enter your full name.";
-        return;
-      }
-      if (!rawUsername) {
-        errorEl.textContent = "Please enter a username.";
-        return;
-      }
-      if (!password || password.length < 4) {
-        errorEl.textContent = "Password must be at least 4 characters.";
-        return;
-      }
-
-      if (findUserByUsername(rawUsername)) {
-        errorEl.textContent = "This username already exists. Try another.";
-        return;
-      }
-
-      const newUser = { fullName, username: rawUsername, password };
-      addNewUserRecord(newUser);
-      setCurrentUser(newUser);
-
-      document.getElementById("regFullName").value = "";
-      document.getElementById("regUsername").value = "";
-      document.getElementById("regPassword").value = "";
-
-      loadApp();
-    });
-
-    // Login Action
-    document.getElementById("loginSubmitBtn").addEventListener("click", function () {
-      const errorEl = document.getElementById("loginError");
-      errorEl.textContent = "";
-
-      const username = document.getElementById("loginUser").value.trim().toLowerCase();
-      const password = document.getElementById("loginPass").value;
-
-      if (!username || !password) {
-        errorEl.textContent = "Please enter both username and password.";
-        return;
-      }
-
-      const matchedUser = findUserByUsername(username);
-
-      if (!matchedUser || matchedUser.password !== password) {
-        errorEl.textContent = "Account not found or wrong password. Click Create Account first.";
-        return;
-      }
-
-      setCurrentUser(matchedUser);
-      document.getElementById("loginUser").value = "";
-      document.getElementById("loginPass").value = "";
-
-      loadApp();
-    });
-
-    // Logout Action
-    document.getElementById("logoutBtn").addEventListener("click", function () {
-      setCurrentUser(null);
-      document.getElementById("appWrapper").style.display = "none";
-      document.getElementById("authWrapper").style.display = "block";
-      showLoginScreen();
-    });
-
-    // Upload Modal Controls
-    function openUploadModal(defaultType) {
-      selectedFileUrl = null;
-      selectedFileMediaType = null;
-      document.getElementById("galleryInput").value = "";
-      document.getElementById("mediaPreviewBox").style.display = "none";
-      document.getElementById("mediaPreviewBox").innerHTML = "";
-      document.getElementById("uploadCaption").value = "";
-      document.getElementById("uploadLocation").value = "";
-      document.getElementById("uploadError").textContent = "";
-
-      setUploadTab(defaultType || "story");
-      document.getElementById("uploadModal").style.display = "flex";
-    }
-
-    function setUploadTab(type) {
-      selectedUploadType = type;
-      document.querySelectorAll(".tab-btn").forEach(btn => {
-        btn.classList.toggle("active", btn.dataset.type === type);
-      });
-
-      const locationGroup = document.getElementById("locationGroup");
-      const publishBtn = document.getElementById("publishBtn");
-      const galleryInput = document.getElementById("galleryInput");
-
-      if (type === "story") {
-        locationGroup.style.display = "none";
-        publishBtn.textContent = "Upload Story";
-        galleryInput.accept = "image/*,video/*";
-      } else if (type === "post") {
-        locationGroup.style.display = "block";
-        publishBtn.textContent = "Share Post";
-        galleryInput.accept = "image/*,video/*";
-      } else {
-        locationGroup.style.display = "block";
-        publishBtn.textContent = "Upload Reel";
-        galleryInput.accept = "video/*,image/*";
-      }
-    }
-
-    document.querySelectorAll(".tab-btn").forEach(btn => {
-      btn.addEventListener("click", function () {
-        setUploadTab(this.dataset.type);
-      });
-    });
-
-    document.getElementById("topCreateBtn").addEventListener("click", function () {
-      openUploadModal("post");
-    });
-
-    document.getElementById("closeUploadModal").addEventListener("click", function () {
-      document.getElementById("uploadModal").style.display = "none";
-    });
-
-    document.getElementById("yourStoryBtn").addEventListener("click", function () {
-      if (userStory) {
-        viewUserStory();
-      } else {
-        openUploadModal("story");
-      }
-    });
-
-    document.getElementById("yourStoryPlus").addEventListener("click", function (e) {
-      e.stopPropagation();
-      openUploadModal("story");
-    });
-
-    document.getElementById("openGalleryBtn").addEventListener("click", function () {
-      document.getElementById("galleryInput").click();
-    });
-
-    document.getElementById("galleryInput").addEventListener("change", function (e) {
-      const file = e.target.files && e.target.files[0];
-      if (!file) return;
-
-      document.getElementById("uploadError").textContent = "";
-      selectedFileUrl = URL.createObjectURL(file);
-      selectedFileMediaType = file.type && file.type.startsWith("video/") ? "video" : "image";
-
-      const previewBox = document.getElementById("mediaPreviewBox");
-      previewBox.style.display = "block";
-
-      if (selectedFileMediaType === "video") {
-        previewBox.innerHTML = `<video src="${selectedFileUrl}" controls autoplay muted playsinline></video>`;
-      } else {
-        previewBox.innerHTML = `<img src="${selectedFileUrl}" alt="Selected Preview" />`;
-      }
-    });
-
-    document.getElementById("publishBtn").addEventListener("click", function () {
-      const user = getCurrentUser();
-      const errorEl = document.getElementById("uploadError");
-      if (!user) return;
-
-      if (!selectedFileUrl) {
-        errorEl.textContent = "Please choose a photo or video from your gallery first.";
-        return;
-      }
-
-      const caption = document.getElementById("uploadCaption").value.trim();
-      const location = document.getElementById("uploadLocation").value.trim() || "India";
-
-      if (selectedUploadType === "story") {
-        userStory = {
-          username: user.username,
-          mediaUrl: selectedFileUrl,
-          mediaType: selectedFileMediaType,
-          caption: caption
-        };
-        document.getElementById("yourStoryRing").classList.remove("no-story");
-        if (selectedFileMediaType === "image") {
-          document.getElementById("yourStoryAvatarBox").innerHTML = `<img class="story-avatar" src="${selectedFileUrl}" alt="Your Story" />`;
-        } else {
-          document.getElementById("yourStoryAvatarBox").textContent = "REEL";
-        }
-        document.getElementById("uploadModal").style.display = "none";
-      } else {
-        const posts = getPosts();
-        posts.unshift({
-          id: Date.now(),
-          type: selectedUploadType,
-          username: user.username,
-          location: location,
-          mediaUrl: selectedFileUrl,
-          mediaType: selectedFileMediaType,
-          caption: caption || (selectedUploadType === "reel" ? "New Reel" : ""),
-          likes: 0,
-          liked: false,
-          comments: []
-        });
-        savePosts(posts);
-        document.getElementById("uploadModal").style.display = "none";
-        renderFeed();
-      }
-    });
-
-    // Story Viewer
-    function viewUserStory() {
-      if (!userStory) return;
-      document.getElementById("viewerUsername").textContent = `@${userStory.username}`;
-      document.getElementById("viewerCaption").textContent = userStory.caption || "Your Story";
-      document.getElementById("addAnotherStoryBtn").style.display = "inline-block";
-
-      const content = document.getElementById("storyViewerContent");
-      if (userStory.mediaType === "video") {
-        content.innerHTML = `<video class="story-viewer-media" src="${userStory.mediaUrl}" controls autoplay playsinline></video>`;
-      } else {
-        content.innerHTML = `<img class="story-viewer-media" src="${userStory.mediaUrl}" alt="Story" />`;
-      }
-      document.getElementById("storyViewer").style.display = "flex";
-    }
-
-    function openSampleStory(username, imgUrl, caption) {
-      document.getElementById("viewerUsername").textContent = `@${username}`;
-      document.getElementById("viewerCaption").textContent = caption;
-      document.getElementById("addAnotherStoryBtn").style.display = "none";
-      document.getElementById("storyViewerContent").innerHTML = `<img class="story-viewer-media" src="${imgUrl}" alt="Story" />`;
-      document.getElementById("storyViewer").style.display = "flex";
-    }
-
-    document.getElementById("sampleStory1").addEventListener("click", () => {
-      openSampleStory("india_diaries", "https://images.unsplash.com/photo-1524492412937-b28074a5d7da?w=600", "Incredible India!");
-    });
-
-    document.getElementById("sampleStory2").addEventListener("click", () => {
-      openSampleStory("cricket_fever", "https://images.unsplash.com/photo-1531415074968-036ba1b575da?w=600", "Match Day Vibes!");
-    });
-
-    document.getElementById("sampleStory3").addEventListener("click", () => {
-      openSampleStory("travel_india", "https://images.unsplash.com/photo-1514222134-b57cbb8ce073?w=600", "Exploring New Places");
-    });
-
-    document.getElementById("closeStoryViewer").addEventListener("click", function () {
-      document.getElementById("storyViewer").style.display = "none";
-      document.getElementById("storyViewerContent").innerHTML = "";
-    });
-
-    document.getElementById("addAnotherStoryBtn").addEventListener("click", function () {
-      document.getElementById("storyViewer").style.display = "none";
-      openUploadModal("story");
-    });
-
-    // Feed Actions
-    function toggleLike(postId) {
-      const posts = getPosts();
-      const post = posts.find(p => p.id === postId);
-      if (post) {
-        post.liked = !post.liked;
-        post.likes += post.liked ? 1 : -1;
-        savePosts(posts);
-        renderFeed();
-      }
-    }
-
-    function addComment(postId) {
-      const user = getCurrentUser();
-      const input = document.getElementById(`commentInput-${postId}`);
-      if (!input || !user) return;
-      const text = input.value.trim();
-      if (!text) return;
-
-      const posts = getPosts();
-      const post = posts.find(p => p.id === postId);
-      if (post) {
-        post.comments.push({ user: user.username, text: text });
-        savePosts(posts);
-        renderFeed();
-      }
-    }
-
-    function renderFeed() {
+        function renderFeed() {
       const feedContainer = document.getElementById("feedContainer");
       if (!feedContainer) return;
 
@@ -1174,6 +854,7 @@
       const appWrapper = document.getElementById("appWrapper");
       const navUsername = document.getElementById("navUsername");
 
+      updateAccountCountText();
       const user = getCurrentUser();
       if (user && user.username) {
         authWrapper.style.display = "none";
@@ -1186,7 +867,6 @@
       }
     }
 
-    getUsers();
     loadApp();
   </script>
 </body>
